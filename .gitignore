@@ -1,0 +1,21 @@
+# Logs & runtime state
+*.log
+*.log.*
+*.old
+*.bak
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+crash.log
+
+# Secrets / credentials (never commit)
+credentials/
+*.pem
+*.key
+*_state.json
+
+# OS / editor noise
+.DS_Store
+*.swp
+*.swo
+*~
