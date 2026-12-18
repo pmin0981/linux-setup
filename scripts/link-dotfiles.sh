@@ -7,7 +7,6 @@ BACKUP_DIR="${HOME}/.dotfiles-backup/$(date +%Y%m%d-%H%M%S)"
 SHARED_DIRS=(
     ".config"
     ".config/quickshell"
-    ".config/sunshine"
     ".local"
     ".local/share"
     ".local/share/icons"
@@ -56,7 +55,6 @@ dotfiles_dir, home_dir, backup_dir = sys.argv[1], sys.argv[2], sys.argv[3]
 shared_set = {
     ".config",
     ".config/quickshell",
-    ".config/sunshine",
     ".local",
     ".local/share",
     ".local/share/icons",

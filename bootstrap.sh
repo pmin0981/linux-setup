@@ -110,10 +110,14 @@ install_cross_distro_packages() {
 ensure_fcitx_env() {
     local env_file="/etc/environment"
     local pairs=(
-        "GTK_IM_MODULE=fcitx"
         "QT_IM_MODULE=fcitx"
         "XMODIFIERS=@im=fcitx"
     )
+    # Wayland works better with GTK_IM_MODULE unset for fcitx5
+    if grep -q "^GTK_IM_MODULE=fcitx" "$env_file" 2>/dev/null; then
+        sudo sed -i 's/^GTK_IM_MODULE=fcitx/# GTK_IM_MODULE=fcitx/' "$env_file"
+        echo "  [updated] Commented GTK_IM_MODULE=fcitx in ${env_file}"
+    fi
     for pair in "${pairs[@]}"; do
         local key="${pair%%=*}"
         if grep -q "^${key}=" "$env_file" 2>/dev/null; then
@@ -160,6 +164,10 @@ if [[ -d /usr/share/sddm/themes/silent ]]; then
     sudo mkdir -p /etc/sddm.conf.d
     sudo cp "${REPO_DIR}/etc/sddm.conf.d/10-wayland.conf" /etc/sddm.conf.d/10-wayland.conf
     echo "  [ok] Applied /etc/sddm.conf.d/10-wayland.conf"
+    if [[ -f "${REPO_DIR}/etc/sddm/silent/default.conf" ]]; then
+        sudo cp "${REPO_DIR}/etc/sddm/silent/default.conf" /usr/share/sddm/themes/silent/configs/default.conf
+        echo "  [ok] Applied /usr/share/sddm/themes/silent/configs/default.conf"
+    fi
 else
     echo "  [skip] /usr/share/sddm/themes/silent not found; skipped SDDM silent theme config."
 fi

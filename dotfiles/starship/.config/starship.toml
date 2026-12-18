@@ -1,0 +1,17 @@
+add_newline = true
+
+format = """
+$directory\
+[█](fg:blue) """
+
+right_format = "$cmd_duration"
+
+[directory]
+style = "bg:blue fg:black bold"
+format = "[ $path ]($style)"
+truncation_length = 3
+truncation_symbol = "…/"
+
+[cmd_duration]
+min_time = 2_000 # Chỉ hiện khi lệnh chạy >= 2 giây (đổi thành 0 nếu muốn luôn hiện)
+format = "[](fg:yellow)[ $duration ](bg:yellow fg:black bold)"

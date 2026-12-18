@@ -9,12 +9,12 @@ if hl.plugin.dynamic_cursors then
                 mode = "none",
     
                 shake = {
-                    enabled = true,
+                    enabled = false,
                     threshold = 5.0,  -- Độ nhạy lắc chuột
-                    base = 3.5,       -- Độ phóng to vừa phải
+                    base = 1.5,       -- Phóng to 1.5x (48 -> 72)
                     speed = 4.0,
                     influence = 0.0,
-                    limit = 5.0,
+                    limit = 1.5,      -- Giới hạn tối đa 1.5x (size 72)
                     timeout = 800,    -- Thu nhỏ lại sau 0.8s
                     effects = false,
                     ipc = false,

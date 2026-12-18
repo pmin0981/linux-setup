@@ -33,6 +33,8 @@ end
 # This keeps your history clean and lets you inspect flags before execution.
 
 if status is-interactive
+    starship init fish | source
+
     # --- [A] DIRECTORY NAVIGATION & FILE LISTING (Using modern eza) ---
     abbr -a l   'eza -lh --icons --group-directories-first'      # Detailed list with icons
     abbr -a la  'eza -lah --icons --group-directories-first'     # List all including hidden files
@@ -74,6 +76,15 @@ if status is-interactive
     abbr -a cf-fish  'nvim ~/.config/fish/config.fish'     # Edit this fish config
     abbr -a cf-kitty 'nvim ~/.config/kitty/kitty.conf'     # Edit Kitty config
     abbr -a cf-fastfetch 'nvim ~/.config/fastfetch/config.jsonc'
+    abbr -a cf-starship 'nvim ~/.config/starship.toml'
+    abbr -a cf-ii        'nvim ~/.config/illogical-impulse/config.json'
+    abbr -a cf-lock      'nvim ~/.config/hypr/hyprlock.conf'
+    abbr -a cf-sddm      'sudo nvim /usr/share/sddm/themes/silent/configs/default.conf'
+    abbr -a cd-theme     'cd ~/Pictures/Theme'
+    abbr -a cd-wall      'cd ~/Pictures/Wallpapers'
+    abbr -a cd-preset    'cd ~/.config/illogical-impulse/presets'
+    abbr -a sddm-test    '/usr/share/sddm/themes/silent/test.sh'
+    abbr -a cmds         'shortcuts'
 
     # --- [F] AGY SHORTCUTS
     abbr -a agy-dsp 'cd ~/Workspace/Data/Chat && agy --dangerously-skip-permissions'
@@ -89,7 +100,8 @@ alias grep="grep --color=auto"
 alias cp="cp -iv"                      # Prompt before overwrite
 alias mv="mv -iv"
 alias rm="rm -Iv"                      # Prompt when removing more than 3 files
-
+alias c="clear && fastfetch"
+alias off="poweroff"
 
 # ==============================================================================
 # 5. HELPFUL CUSTOM FUNCTIONS
@@ -164,7 +176,7 @@ function mkprj --description "Create .cpp (from template), .inp, and .out files"
     end
 
     if test (count $argv) -eq 0
-        makeprj --help
+        mkprj --help
         return 1
     end
 
@@ -225,4 +237,441 @@ function tv-mirror
         hyprctl keyword monitor "$target_monitor, preferred, auto, 1, mirror, $main_monitor"
         and echo "Mirroring $main_monitor to $target_monitor."
     end
+end
+
+# ==============================================================================
+# 6. PRESET & THEME CUSTOMIZATION SHORTCUTS
+# ==============================================================================
+
+# Update a JSON file cleanly via jq without corrupting formatting/quoting
+function _json_set --description "Internal helper: update JSON file with jq filter"
+    set -l file $argv[1]
+    set -l filter $argv[2]
+    set -l tmp (mktemp)
+    or return 1
+    if jq $argv[3..-1] "$filter" "$file" > "$tmp"
+        command mv -f "$tmp" "$file"
+    else
+        command rm -f "$tmp"
+        return 1
+    end
+end
+
+# Manage Quickshell / illogical-impulse presets from the CLI
+function preset --description "Manage Quickshell presets (ls, save, apply, rm, rename, export, import)"
+    set -l script ~/.config/quickshell/end4-pC/scripts/presets.sh
+    set -l presets_dir ~/.config/illogical-impulse/presets
+
+    if test (count $argv) -eq 0; or contains -- "$argv[1]" -h --help help
+        echo "Usage:"
+        echo "  preset ls                        List local presets"
+        echo "  preset save <name> [desc]        Save current config as preset"
+        echo "  preset apply <name>              Apply a local preset"
+        echo "  preset rm <name>                 Remove a local preset"
+        echo "  preset rename <old> <new>        Rename a local preset"
+        echo "  preset export <name>             Export preset to zip"
+        echo "  preset import <file.zip>         Import preset from zip"
+        return 0
+    end
+
+    switch $argv[1]
+        case ls list
+            if test -d "$presets_dir"
+                for f in "$presets_dir"/*.json
+                    test -f "$f"; and path change-extension '' (path basename -- "$f")
+                end
+            end
+        case save
+            if test (count $argv) -lt 2
+                echo "Usage: preset save <name> [description]" >&2
+                return 1
+            end
+            bash "$script" --save $argv[2..-1]
+        case apply load
+            if test (count $argv) -lt 2
+                echo "Usage: preset apply <name>" >&2
+                return 1
+            end
+            bash "$script" --apply "$argv[2]"
+        case rm remove delete
+            if test (count $argv) -lt 2
+                echo "Usage: preset rm <name>" >&2
+                return 1
+            end
+            bash "$script" --remove "$argv[2]"
+        case rename mv
+            if test (count $argv) -lt 3
+                echo "Usage: preset rename <old_name> <new_name>" >&2
+                return 1
+            end
+            bash "$script" --rename "$argv[2]" "$argv[3]"
+        case export
+            if test (count $argv) -lt 2
+                echo "Usage: preset export <name>" >&2
+                return 1
+            end
+            bash "$script" --export-zip "$argv[2]"
+        case import
+            if test (count $argv) -lt 2
+                echo "Usage: preset import <zip_path>" >&2
+                return 1
+            end
+            bash "$script" --import-zip (path resolve -- "$argv[2]")
+        case '*'
+            echo "Unknown subcommand: $argv[1]" >&2
+            preset --help
+            return 1
+    end
+end
+
+# Change desktop wallpaper & regenerate colors via Quickshell switchwall.sh
+function set-wall --description "Set desktop wallpaper (or open picker if no file given)"
+    set -l script ~/.config/quickshell/end4-pC/scripts/colors/switchwall.sh
+    if test (count $argv) -eq 0
+        bash "$script"
+        return $status
+    end
+    set -l img (path resolve -- "$argv[1]")
+    if not test -f "$img"
+        echo "Error: File not found: $img" >&2
+        return 1
+    end
+    bash "$script" --image "$img"
+end
+
+# Change fastfetch logo image
+function set-fastfetch --description "Set fastfetch logo image"
+    if test (count $argv) -eq 0
+        echo "Usage: set-fastfetch <image_path>" >&2
+        return 1
+    end
+    set -l img (path resolve -- "$argv[1]")
+    if not test -f "$img"
+        echo "Error: File not found: $img" >&2
+        return 1
+    end
+    _json_set ~/.config/fastfetch/config.jsonc '.logo.source = $img' --arg img "$img"
+    and echo "Fastfetch logo updated -> $img"
+end
+
+# Change lockscreen image (updates BOTH Quickshell background.lockWall and Hyprlock)
+# and/or toggle Quickshell vs Hyprlock
+function set-lock --description "Set lockscreen image (Quickshell + Hyprlock) or toggle --hyprlock on|off"
+    set -l hyprlock_conf ~/.config/hypr/hyprlock.conf
+    set -l ii_conf ~/.config/illogical-impulse/config.json
+
+    if test (count $argv) -eq 0; or contains -- "$argv[1]" -h --help
+        echo "Usage:"
+        echo "  set-lock <image_path>            Set lockscreen image (Quickshell lockWall + Hyprlock)"
+        echo "  set-lock --same                  Use same wallpaper as desktop on Quickshell lockscreen"
+        echo "  set-lock --hyprlock on|off       Switch lockscreen between Hyprlock (on) and Quickshell (off)"
+        return 0
+    end
+
+    if test "$argv[1]" = "--same"
+        _json_set "$ii_conf" '.background.lockWall = ""'
+        and echo "Quickshell lockscreen set to follow desktop wallpaper (lockWall = \"\")."
+        return $status
+    end
+
+    if test "$argv[1]" = "--hyprlock"
+        switch "$argv[2]"
+            case on true 1
+                _json_set "$ii_conf" '.lock.useHyprlock = true'
+                and echo "Lockscreen set to: Hyprlock"
+            case off false 0
+                _json_set "$ii_conf" '.lock.useHyprlock = false'
+                and echo "Lockscreen set to: Quickshell"
+            case '*'
+                echo "Usage: set-lock --hyprlock on|off" >&2
+                return 1
+        end
+        return $status
+    end
+
+    set -l img (path resolve -- "$argv[1]")
+    if not test -f "$img"
+        echo "Error: File not found: $img" >&2
+        return 1
+    end
+    _json_set "$ii_conf" '.background.lockWall = $img' --arg img "$img"
+    or return 1
+
+    python3 -c '
+import re, sys
+conf, img = sys.argv[1], sys.argv[2]
+text = open(conf, encoding="utf-8").read()
+new_text, n = re.subn(
+    r"(background\s*\{[^}]*?\bpath\s*=\s*)[^\n]*",
+    lambda m: m.group(1) + img,
+    text,
+    count=1,
+    flags=re.DOTALL,
+)
+if n == 0:
+    sys.exit("Error: background.path not found in " + conf)
+open(conf, "w", encoding="utf-8").write(new_text)
+' "$hyprlock_conf" "$img"
+    and echo "Lockscreen image updated (Quickshell lockWall + Hyprlock) -> $img"
+end
+
+# Change or list SDDM silent theme login/lock background
+function set-sddm --description "List or set SDDM silent theme background (skips copy if already present)"
+    set -l bg_dir /usr/share/sddm/themes/silent/backgrounds
+    set -l sddm_conf /usr/share/sddm/themes/silent/configs/default.conf
+
+    if test (count $argv) -gt 0; and contains -- "$argv[1]" -h --help
+        echo "Usage:"
+        echo "  set-sddm                         List current and available SDDM backgrounds"
+        echo "  set-sddm <name_in_backgrounds>   Switch to an existing image/video (no copy)"
+        echo "  set-sddm <image_or_video_path>   Copy (if new/changed) and set SDDM background"
+        return 0
+    end
+
+    if test (count $argv) -eq 0; or contains -- "$argv[1]" -l --list
+        set -l current (sed -n 's/^[[:space:]]*background[[:space:]]*=[[:space:]]*//p' "$sddm_conf" | head -n1 | string trim -c "\"'")
+        echo "Current SDDM background: $current"
+        echo "Available in $bg_dir:"
+        for f in "$bg_dir"/*
+            test -f "$f"; or continue
+            set -l b (basename -- "$f")
+            string match -qr '\.sh$' -- "$b"; and continue
+            if test "$b" = "$current"
+                echo "  * $b (current)"
+            else
+                echo "  - $b"
+            end
+        end
+        return 0
+    end
+
+    set -l arg "$argv[1]"
+    set -l src ""
+    set -l fname ""
+    set -l need_copy 0
+
+    if test -f "$arg"
+        set src (path resolve -- "$arg")
+        set fname (basename -- "$src")
+        if test -f "$bg_dir/$fname"; and cmp -s -- "$src" "$bg_dir/$fname"
+            echo "Already exists in $bg_dir/$fname (skipping copy)"
+        else
+            set need_copy 1
+        end
+    else if not string match -q '*/*' -- "$arg"; and test -f "$bg_dir/$arg"
+        set fname "$arg"
+        echo "Using existing SDDM background (skipping copy): $bg_dir/$fname"
+    else
+        echo "Error: File not found locally or in $bg_dir: $arg" >&2
+        return 1
+    end
+
+    if test $need_copy -eq 1
+        sudo cp -- "$src" "$bg_dir/$fname"
+        or return 1
+    end
+
+    set -l already_set (python3 -c '
+import re, sys
+conf, fname = sys.argv[1], sys.argv[2]
+text = open(conf, encoding="utf-8").read()
+matches = re.findall(r"^\s*background\s*=\s*(.+?)\s*$", text, flags=re.MULTILINE)
+if not matches:
+    sys.exit(2)
+print("yes" if all(m == f"\"{fname}\"" for m in matches) else "no")
+' "$sddm_conf" "$fname")
+    or begin
+        echo "Error: background key not found in $sddm_conf" >&2
+        return 1
+    end
+
+    if test "$already_set" = "yes"
+        echo "SDDM background already set -> $bg_dir/$fname"
+        return 0
+    end
+
+    sudo python3 -c '
+import re, sys
+conf, fname = sys.argv[1], sys.argv[2]
+text = open(conf, encoding="utf-8").read()
+new_text, n = re.subn(
+    r"^(\s*background\s*=\s*).*$",
+    lambda m: m.group(1) + f"\"{fname}\"",
+    text,
+    flags=re.MULTILINE,
+)
+if n == 0:
+    sys.exit("Error: background key not found in " + conf)
+open(conf, "w", encoding="utf-8").write(new_text)
+' "$sddm_conf" "$fname"
+    and echo "SDDM background updated -> $bg_dir/$fname"
+end
+
+# Change SDDM silent theme user avatar (/usr/share/sddm/faces/<user>.face.icon)
+function set-sddm-avatar --description "Set SDDM user avatar (or --sync from Quickshell profile)"
+    set -l face_file "/usr/share/sddm/faces/$USER.face.icon"
+    set -l ii_conf ~/.config/illogical-impulse/config.json
+
+    if test (count $argv) -eq 0; or contains -- "$argv[1]" -h --help
+        if test -f "$face_file"
+            set -l dims (magick identify -format '%wx%h' -- "$face_file" 2>/dev/null)
+            echo "Current SDDM avatar: $face_file ($dims)"
+        else
+            echo "Current SDDM avatar: (not set: $face_file)"
+        end
+        echo "Usage:"
+        echo "  set-sddm-avatar <image_path>   Crop (1:1, 256x256) and set SDDM avatar for $USER"
+        echo "  set-sddm-avatar --sync         Sync SDDM avatar from Quickshell profile (or ~/.face)"
+        return 0
+    end
+
+    set -l img ""
+    if test "$argv[1]" = "--sync"
+        if test -f "$ii_conf"
+            set img (jq -r '.profile.avatarPicture // ""' "$ii_conf")
+        end
+        if test -z "$img"; or not test -f "$img"
+            set img ~/.face
+        end
+    else
+        set img "$argv[1]"
+    end
+
+    set img (path resolve -- "$img")
+    if not test -f "$img"
+        echo "Error: File not found: $img" >&2
+        return 1
+    end
+
+    set -l tmp (mktemp --suffix=.jpg)
+    or return 1
+
+    if not magick "$img" -auto-orient -gravity center -crop 1:1 +repage -resize 256x256 "$tmp"
+        rm -f -- "$tmp"
+        return 1
+    end
+
+    if test -f "$face_file"
+        sudo cp -f -- "$face_file" "$face_file.bkp"
+        or begin
+            rm -f -- "$tmp"
+            return 1
+        end
+    end
+
+    sudo install -m 644 -- "$tmp" "$face_file"
+    set -l rc $status
+    rm -f -- "$tmp"
+
+    if test $rc -eq 0
+        echo "SDDM avatar updated -> $face_file (from $img)"
+    end
+    return $rc
+end
+
+# View or change icon theme (synced with Quickshell + KDE/Dolphin)
+function set-icon --description "List or set system icon theme (synced with Quickshell & KDE)"
+    set -l ii_conf ~/.config/illogical-impulse/config.json
+    set -l mgr ~/.config/quickshell/end4-pC/scripts/theming/icon-theme-manager.sh
+    set -l sys ~/.config/quickshell/end4-pC/scripts/system-appearance.sh
+
+    if test (count $argv) -eq 0
+        echo "Current icon theme: "(jq -r '.appearance.icons.theme // "unknown"' "$ii_conf")
+        echo "Available themes:"
+        bash "$sys" --list-icons | sed 's/^/  - /'
+        return 0
+    end
+
+    set -l theme "$argv[1]"
+    _json_set "$ii_conf" '.appearance.icons.theme = $t' --arg t "$theme"
+    and bash "$mgr" --sync --apply --source manual --mode dark
+    and echo "Icon theme updated -> $theme"
+end
+
+# Show current preset/theme paths & settings at a glance
+function theme-status --description "Show current wallpaper, fastfetch, lockscreen, SDDM, and icon settings"
+    set -l ii_conf ~/.config/illogical-impulse/config.json
+    echo "Wallpaper  : "(jq -r '.background.wallpaperPath // "(unset)"' "$ii_conf")
+    echo "Fastfetch  : "(jq -r '.logo.source // "(unset)"' ~/.config/fastfetch/config.jsonc)
+    echo "UseHyprlock: "(jq -r '.lock.useHyprlock // false' "$ii_conf")
+    echo "QS LockWall: "(set -l lw (jq -r '.background.lockWall // ""' "$ii_conf"); test -n "$lw"; and echo "$lw"; or echo "(same as Wallpaper)")
+    echo "Hyprlock   : "(sed -n 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*//p' ~/.config/hypr/hyprlock.conf | head -n1)
+    echo "SDDM bg    : "(sed -n 's/^[[:space:]]*background[[:space:]]*=[[:space:]]*//p' /usr/share/sddm/themes/silent/configs/default.conf | head -n1)
+    echo "Icon theme : "(jq -r '.appearance.icons.theme // "(unset)"' "$ii_conf")
+    echo "GTK_IM_MOD : "(test -n "$GTK_IM_MODULE"; and echo "$GTK_IM_MODULE"; or echo "(unset - OK)")
+end
+
+# List all custom abbreviations, aliases, and functions defined in config.fish
+function shortcuts --description "Show all custom abbr, alias, and functions (optional filter or --all)"
+    if test "$argv[1]" = "--all"
+        echo "=== LIVE ABBREVIATIONS ==="
+        abbr --show
+        echo ""
+        echo "=== LIVE ALIASES ==="
+        alias
+        return 0
+    end
+
+    set -l query ""
+    if test (count $argv) -gt 0
+        if contains -- "$argv[1]" -h --help
+            echo "Usage: shortcuts [filter|--all]"
+            return 0
+        end
+        set query "$argv[1]"
+    end
+
+    python3 -c '
+import re, sys
+from pathlib import Path
+
+conf = Path("~/.config/fish/config.fish").expanduser()
+query = sys.argv[1].lower() if len(sys.argv) > 1 else ""
+
+abbrs, aliases, funcs = [], [], []
+abbr_re = re.compile(r"^\s*abbr\s+(?:-\S+\s+)*([A-Za-z0-9_.-]+)\s+((?:\"[^\"]*\"|\x27[^\x27]*\x27|\S+))(?:\s+#\s*(.*))?$")
+alias_re = re.compile(r"^\s*alias\s+([A-Za-z0-9_.-]+)=((?:\"[^\"]*\"|\x27[^\x27]*\x27|\S+))(?:\s+#\s*(.*))?$")
+func_re = re.compile(r"^\s*function\s+([A-Za-z0-9_.-]+)(.*)$")
+desc_re = re.compile(r"--description\s+([\"\x27])(.*?)\1")
+
+for line in conf.read_text(encoding="utf-8").splitlines():
+    if m := abbr_re.match(line):
+        name, val, comment = m.group(1), m.group(2).strip("\"\x27"), (m.group(3) or "").strip()
+        abbrs.append((name, val, comment))
+    elif m := alias_re.match(line):
+        name, val, comment = m.group(1), m.group(2).strip("\"\x27"), (m.group(3) or "").strip()
+        aliases.append((name, val, comment))
+    elif m := func_re.match(line):
+        name, rest = m.group(1), m.group(2)
+        if name == "fish_greeting" or name.startswith("_"):
+            continue
+        dm = desc_re.search(rest)
+        desc = dm.group(2) if dm else ""
+        funcs.append((name, desc))
+
+def match(items):
+    if not query:
+        return items
+    return [it for it in items if any(query in field.lower() for field in it)]
+
+def show_section(title, items):
+    items = match(items)
+    if not items:
+        return
+    print(f"\n\033[1;36m{title}\033[0m")
+    for it in items:
+        if len(it) == 3:
+            name, val, comment = it
+            note = f"  \033[2m# {comment}\033[0m" if comment else ""
+            print(f"  \033[1;32m{name:<14}\033[0m -> {val}{note}")
+        else:
+            name, desc = it
+            note = desc if desc else "(custom function)"
+            print(f"  \033[1;33m{name:<14}\033[0m {note}")
+
+show_section("ABBREVIATIONS (abbr)", abbrs)
+show_section("ALIASES (alias)", aliases)
+show_section("CUSTOM FUNCTIONS", funcs)
+print()
+' "$query"
 end

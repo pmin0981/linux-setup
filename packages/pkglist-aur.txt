@@ -1,13 +1,10 @@
 app2unit
-cloudflare-warp-bin
-cpeditor-bin
 darkly-bin
-onlyoffice-bin
+mpvpaper
 plasma6-applets-audio-visualizer
 rose-pine-hyprcursor
 sddm-silent-theme
 skwd-lens-bin
 skwd-wall-v2-bin
-sunshine
 ttf-rubik-vf
-yay
+xcursor-arch-cursor-complete
