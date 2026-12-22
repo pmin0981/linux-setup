@@ -30,3 +30,17 @@ if hl.plugin.dynamic_cursors then
         }
     })
 end
+
+-- Auto-disable mirror rule when an external monitor is unplugged
+hl.on("monitor.removed", function(monitor)
+    local name = (type(monitor) == "table" and monitor.name) or (type(monitor) == "string" and monitor) or nil
+    if name and name ~= "eDP-1" then
+        hl.monitor({
+            output = name,
+            mode = "preferred",
+            position = "auto",
+            scale = 1,
+            mirror = "",
+        })
+    end
+end)

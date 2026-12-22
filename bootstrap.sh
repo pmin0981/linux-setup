@@ -6,21 +6,72 @@ if [[ $EUID -eq 0 ]]; then
     exit 1
 fi
 
-DOTFILES_ONLY=false
-for arg in "$@"; do
-    case "$arg" in
-        --dotfiles-only) DOTFILES_ONLY=true ;;
-        -h|--help)
-            echo "Usage: $0 [--dotfiles-only]"
-            echo "  --dotfiles-only   Skip OS package installation; only link dotfiles, end4-pC, and /etc env."
-            exit 0
-            ;;
-        *)
-            echo "[ERROR] Unknown option: $arg"
-            exit 1
-            ;;
+DO_APP=false
+DO_CONFIG=false
+DO_PRESET=false
+DO_SYS=false
+
+show_help() {
+    cat <<EOF
+Usage: $0 [OPTIONS]
+
+Options (combinable, e.g. $0 --config --app):
+  --full            Sync everything (apps + config + preset/personal data + /etc env, SDDM, services).
+  --config          Link dotfiles configs with GNU Stow and restore end4-pC (skips packages & personal presets).
+  --preset          Render personal/preset templates with current \$HOME (fastfetch, illogical-impulse, presets).
+  --app             Install native packages and Flatpak apps only (skips dotfiles & presets).
+  --dotfiles-only   Alias for --config --preset.
+  -h, --help        Show this help message.
+
+Running without options opens an interactive selection menu.
+EOF
+}
+
+if [[ $# -eq 0 ]]; then
+    echo "Select sync mode:"
+    echo "  1) Sync Full (apps + config + preset/personal data + /etc env, SDDM, services)"
+    echo "  2) Sync Config (dotfiles + end4-pC, skip packages & personal presets)"
+    echo "  3) Sync Preset / Personal Data (render templates with \$HOME)"
+    echo "  4) Sync App (native packages + Flatpak only)"
+    echo "  5) Cancel"
+    read -r -p "Choice [1-5]: " choice
+    case "$choice" in
+        1) DO_APP=true; DO_CONFIG=true; DO_PRESET=true; DO_SYS=true ;;
+        2) DO_CONFIG=true ;;
+        3) DO_PRESET=true ;;
+        4) DO_APP=true ;;
+        5|*) echo "Cancelled."; exit 0 ;;
     esac
-done
+else
+    for arg in "$@"; do
+        case "$arg" in
+            --full)
+                DO_APP=true; DO_CONFIG=true; DO_PRESET=true; DO_SYS=true
+                ;;
+            --config)
+                DO_CONFIG=true
+                ;;
+            --preset)
+                DO_PRESET=true
+                ;;
+            --app)
+                DO_APP=true
+                ;;
+            --dotfiles-only)
+                DO_CONFIG=true; DO_PRESET=true
+                ;;
+            -h|--help)
+                show_help
+                exit 0
+                ;;
+            *)
+                echo "[ERROR] Unknown option: $arg" >&2
+                show_help
+                exit 1
+                ;;
+        esac
+    done
+fi
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib-distro.sh
@@ -28,6 +79,7 @@ source "${REPO_DIR}/scripts/lib-distro.sh"
 
 DISTRO_FAMILY="$(detect_distro_family)"
 echo ">>> Detected distro family: ${DISTRO_FAMILY}"
+echo ">>> Mode: app=${DO_APP} config=${DO_CONFIG} preset=${DO_PRESET} sys=${DO_SYS}"
 
 install_arch_packages() {
     echo "=== [Arch] Checking [multilib] and base tools ==="
@@ -129,7 +181,7 @@ ensure_fcitx_env() {
     done
 }
 
-if [[ "$DOTFILES_ONLY" == false ]]; then
+if [[ "$DO_APP" == true ]]; then
     case "$DISTRO_FAMILY" in
         arch)
             install_arch_packages
@@ -138,7 +190,7 @@ if [[ "$DOTFILES_ONLY" == false ]]; then
             install_cross_distro_packages "$DISTRO_FAMILY"
             ;;
         *)
-            echo "[WARN] Unknown distro; skipping native package installation. Continuing with dotfiles..."
+            echo "[WARN] Unknown distro; skipping native package installation."
             ;;
     esac
 
@@ -152,49 +204,61 @@ if [[ "$DOTFILES_ONLY" == false ]]; then
     fi
 fi
 
-echo "=== Linking dotfiles with GNU Stow ==="
-bash "${REPO_DIR}/scripts/link-dotfiles.sh"
+LINK_ARGS=()
+[[ "$DO_CONFIG" == true ]] && LINK_ARGS+=("--config")
+[[ "$DO_PRESET" == true ]] && LINK_ARGS+=("--preset")
 
-echo "=== Restoring Quickshell end4-pC ==="
-bash "${REPO_DIR}/scripts/restore-end4-pc.sh"
-
-echo "=== Applying /etc Fcitx5 environment & SDDM theme (if installed) ==="
-ensure_fcitx_env
-if [[ -d /usr/share/sddm/themes/silent ]]; then
-    sudo mkdir -p /etc/sddm.conf.d
-    sudo cp "${REPO_DIR}/etc/sddm.conf.d/10-wayland.conf" /etc/sddm.conf.d/10-wayland.conf
-    echo "  [ok] Applied /etc/sddm.conf.d/10-wayland.conf"
-    if [[ -f "${REPO_DIR}/etc/sddm/silent/default.conf" ]]; then
-        sudo cp "${REPO_DIR}/etc/sddm/silent/default.conf" /usr/share/sddm/themes/silent/configs/default.conf
-        echo "  [ok] Applied /usr/share/sddm/themes/silent/configs/default.conf"
-    fi
-else
-    echo "  [skip] /usr/share/sddm/themes/silent not found; skipped SDDM silent theme config."
+if [[ ${#LINK_ARGS[@]} -gt 0 ]]; then
+    echo "=== Running link-dotfiles.sh (${LINK_ARGS[*]}) ==="
+    bash "${REPO_DIR}/scripts/link-dotfiles.sh" "${LINK_ARGS[@]}"
 fi
 
-echo "=== Enabling services (best-effort) ==="
-for sys_svc in NetworkManager bluetooth cups; do
-    if systemctl list-unit-files "${sys_svc}.service" &>/dev/null; then
-        sudo systemctl enable "$sys_svc" >/dev/null 2>&1 || true
-    fi
-done
-if systemctl list-unit-files sddm.service &>/dev/null && ! systemctl is-enabled display-manager.service &>/dev/null; then
-    sudo systemctl enable sddm.service >/dev/null 2>&1 || true
+if [[ "$DO_CONFIG" == true ]]; then
+    echo "=== Restoring Quickshell end4-pC ==="
+    bash "${REPO_DIR}/scripts/restore-end4-pc.sh"
 fi
 
-systemctl --user mask mako.service >/dev/null 2>&1 || true
-for usr_svc in ydotoold.service cliphist.service skwd-walld.service; do
-    systemctl --user enable "$usr_svc" >/dev/null 2>&1 || true
-done
+if [[ "$DO_SYS" == true ]]; then
+    echo "=== Applying /etc Fcitx5 environment & SDDM theme (if installed) ==="
+    ensure_fcitx_env
+    if [[ -d /usr/share/sddm/themes/silent ]]; then
+        sudo mkdir -p /etc/sddm.conf.d
+        sudo cp "${REPO_DIR}/etc/sddm.conf.d/10-wayland.conf" /etc/sddm.conf.d/10-wayland.conf
+        echo "  [ok] Applied /etc/sddm.conf.d/10-wayland.conf"
+        if [[ -f "${REPO_DIR}/etc/sddm/silent/default.conf" ]]; then
+            sudo cp "${REPO_DIR}/etc/sddm/silent/default.conf" /usr/share/sddm/themes/silent/configs/default.conf
+            echo "  [ok] Applied /usr/share/sddm/themes/silent/configs/default.conf"
+        fi
+    else
+        echo "  [skip] /usr/share/sddm/themes/silent not found; skipped SDDM silent theme config."
+    fi
+
+    echo "=== Enabling services (best-effort) ==="
+    for sys_svc in NetworkManager bluetooth cups; do
+        if systemctl list-unit-files "${sys_svc}.service" &>/dev/null; then
+            sudo systemctl enable "$sys_svc" >/dev/null 2>&1 || true
+        fi
+    done
+    if systemctl list-unit-files sddm.service &>/dev/null && ! systemctl is-enabled display-manager.service &>/dev/null; then
+        sudo systemctl enable sddm.service >/dev/null 2>&1 || true
+    fi
+
+    systemctl --user mask mako.service >/dev/null 2>&1 || true
+    for usr_svc in ydotoold.service cliphist.service skwd-walld.service; do
+        systemctl --user enable "$usr_svc" >/dev/null 2>&1 || true
+    done
+fi
 
 echo ""
 echo "=== DONE ==="
-echo "Recommended final steps:"
-echo "  1. Set Fish as default shell: chsh -s \"\$(command -v fish)\""
-if [[ "$DISTRO_FAMILY" == "arch" ]]; then
-    echo "  2. Enable GRUB_DISABLE_OS_PROBER=false in /etc/default/grub and run:"
-    echo "     sudo grub-mkconfig -o /boot/grub/grub.cfg"
-else
-    echo "  2. On ${DISTRO_FAMILY}, install Hyprland/Quickshell/AUR-only tools (matugen, cliphist, sddm-silent-theme) via COPR/PPA/source if needed."
+if [[ "$DO_SYS" == true ]]; then
+    echo "Recommended final steps:"
+    echo "  1. Set Fish as default shell: chsh -s \"\$(command -v fish)\""
+    if [[ "$DISTRO_FAMILY" == "arch" ]]; then
+        echo "  2. Enable GRUB_DISABLE_OS_PROBER=false in /etc/default/grub and run:"
+        echo "     sudo grub-mkconfig -o /boot/grub/grub.cfg"
+    else
+        echo "  2. On ${DISTRO_FAMILY}, install Hyprland/Quickshell/AUR-only tools (matugen, cliphist, sddm-silent-theme) via COPR/PPA/source if needed."
+    fi
+    echo "  3. Verify Hyprland config (once Hyprland is installed): Hyprland --verify-config"
 fi
-echo "  3. Verify Hyprland config (once Hyprland is installed): Hyprland --verify-config"

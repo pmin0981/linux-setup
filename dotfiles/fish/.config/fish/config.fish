@@ -8,9 +8,12 @@ if test -f /usr/share/cachyos-fish-config/cachyos-config.fish
     source /usr/share/cachyos-fish-config/cachyos-config.fish
 end
 
-# User binary directories
+# User binary directories & default paths
 fish_add_path ~/.local/bin
 fish_add_path ~/.cargo/bin
+if not set -q MAKEPRJ_FORM_PATH
+    set -g MAKEPRJ_FORM_PATH "$HOME/Workspace/Projects/CPP/form.txt"
+end
 
 # ------------------------------------------------------------------------------
 # 2. TERMINAL WELCOME MESSAGE (GREETING)
@@ -44,11 +47,11 @@ if status is-interactive
     abbr -a .... 'cd ../../..'
 
     # --- [B] PACKAGE & SYSTEM MANAGEMENT (Pacman & Yay on Arch/CachyOS) ---
-    abbr -a p   'sudo pacman -S'       # Install official packages
+    abbr -a p   'sudo pacman -S --needed'       # Install official packages
     abbr -a pu  'sudo pacman -Syu'     # Update entire system
     abbr -a pr  'sudo pacman -Rns'     # Remove package with dependencies and unneeded files
     abbr -a ps  'pacman -Ss'           # Search package in official repos
-    abbr -a y   'yay -S'               # Install package from AUR / Pacman
+    abbr -a y   'yay -S --needed'               # Install package from AUR / Pacman
     abbr -a yu  'yay -Syu'             # Update system + AUR packages
     abbr -a ys  'yay -Ss'              # Search package on AUR
 
@@ -80,6 +83,7 @@ if status is-interactive
     abbr -a cf-ii        'nvim ~/.config/illogical-impulse/config.json'
     abbr -a cf-lock      'nvim ~/.config/hypr/hyprlock.conf'
     abbr -a cf-sddm      'sudo nvim /usr/share/sddm/themes/silent/configs/default.conf'
+    abbr -a cd-wsp       'cd ~/Workspace'
     abbr -a cd-theme     'cd ~/Pictures/Theme'
     abbr -a cd-wall      'cd ~/Pictures/Wallpapers'
     abbr -a cd-preset    'cd ~/.config/illogical-impulse/presets'
@@ -88,7 +92,7 @@ if status is-interactive
 
     # --- [F] AGY SHORTCUTS
     abbr -a agy-dsp 'cd ~/Workspace/Data/Chat && agy --dangerously-skip-permissions'
-    abbr -a sudo-agy-dsp 'cd ~/Workspace/Data/Chat && sudo /home/davimin/.local/bin/agy --dangerously-skip-permissions'
+    abbr -a sudo-agy-dsp 'cd ~/Workspace/Data/Chat && sudo $HOME/.local/bin/agy --dangerously-skip-permissions'
 end
 
 
@@ -102,6 +106,7 @@ alias mv="mv -iv"
 alias rm="rm -Iv"                      # Prompt when removing more than 3 files
 alias c="clear && fastfetch"
 alias off="poweroff"
+alias fan="sensors dell_smm-isa-00de"
 
 # ==============================================================================
 # 5. HELPFUL CUSTOM FUNCTIONS
@@ -223,18 +228,20 @@ function tv-mirror
     if test (count $argv) -eq 0
         echo "Error: Please provide the target output port name (e.g., tv-mirror HDMI-A-1)" >&2
         echo "Connected monitors:"
-        hyprctl monitors | grep "Monitor"
+        hyprctl monitors all | grep "Monitor"
         return 1
     end
 
     set -l target_monitor $argv[1]
+    set -l lua_target (string replace -a '\\' '\\\\' -- "$target_monitor" | string replace -a '"' '\\"')
+    set -l lua_main (string replace -a '\\' '\\\\' -- "$main_monitor" | string replace -a '"' '\\"')
 
     # If 'off' is passed as the second argument, restore default extend mode
     if test (count $argv) -ge 2; and test "$argv[2]" = "off"
-        hyprctl keyword monitor "$target_monitor, preferred, auto, 1"
+        hyprctl eval "hl.monitor({ output = \"$lua_target\", mode = \"preferred\", position = \"auto\", scale = 1, mirror = \"\" })"
         and echo "Mirroring disabled; switched $target_monitor to Extend mode."
     else
-        hyprctl keyword monitor "$target_monitor, preferred, auto, 1, mirror, $main_monitor"
+        hyprctl eval "hl.monitor({ output = \"$lua_target\", mode = \"preferred\", position = \"auto\", scale = 1, mirror = \"$lua_main\" })"
         and echo "Mirroring $main_monitor to $target_monitor."
     end
 end
